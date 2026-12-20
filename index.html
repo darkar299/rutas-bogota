@@ -129,7 +129,7 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 <div id="map"></div>
 <div id="panel">
 <div id="hd">
- <div class="brand"><span class="brandmark" aria-hidden="true">↗</span><div class="brandtext"><div class="brandline"><h1>Rutas</h1><span id="version" title="Versión instalada">v1.3.1</span></div><p>Muévete mejor por Bogotá</p></div></div>
+ <div class="brand"><span class="brandmark" aria-hidden="true">↗</span><div class="brandtext"><div class="brandline"><h1>Rutas</h1><span id="version" title="Versión experimental: seguimiento en vivo en pruebas">v1.4.0 experimental</span></div><p>Muévete mejor por Bogotá</p></div></div>
  <button id="tg" aria-label="Contraer panel" title="Contraer">⌄</button>
 </div>
 <div id="body">
@@ -137,7 +137,13 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
  <ul id="sug"></ul>
  <div class="hint searchhint">Busca una dirección o toca el mapa para añadir un punto.</div>
  <div class="sectionlabel">CÓMO VAS</div>
- <div class="modes" id="modes">
+ <section id="liveTracker" aria-label="Buses en vivo" style="margin:0 0 12px;padding:10px;border:1px solid #cfe3e5;border-radius:12px;background:#f5fbfb">
+ <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong style="font-size:13px">🚌 Buses en vivo</strong><button id="liveToggle" type="button" aria-pressed="false" style="border:0;border-radius:9px;padding:8px 11px;background:#087f8c;color:#fff;font-weight:700">Mostrar</button></div>
+ <div id="liveStatus" role="status" aria-live="polite" style="font-size:11px;color:#526972;margin-top:6px">Apagado; no se consultan datos.</div>
+ <div id="liveNote" style="font-size:10px;color:#718087;margin-top:4px">Prueba experimental: puntos turquesa son posiciones reportadas. La coincidencia de ruta no confirma viaje, sentido ni trazado. Se ocultan datos viejos o sin coincidencia. Solo consulta mientras esté activado.</div>
+ <div id="liveList" style="max-height:145px;overflow:auto;margin-top:6px;font-size:11px"></div>
+</section>
+<div class="modes" id="modes">
   <button data-m="car" class="on"><span>🚗</span><small>Carro</small></button><button data-m="bike"><span>🚲</span><small>Bici</small></button><button data-m="foot"><span>🚶</span><small>A pie</small></button><button data-m="transit"><span>🚌</span><small>Bus</small></button>
  </div>
  <div id="places" class="chips"></div>
@@ -821,4 +827,42 @@ function riskSummary(co){lastCoords=co;const d=$('risk');
  d.innerHTML=h;d.style.display='block'}
 $('rz').onchange=$('rt').onchange=drawRisk;
 renderPl();renderRt();render();
-</script><script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}</script></body></html>
+</script><script>
+(()=>{
+ 'use strict';
+ const ORIGIN='https://rutas-bogota-gtfs.darkar299.workers.dev', MAX_AGE=120, MAX_BYTES=8*1024*1024;
+ const $=id=>document.getElementById(id), button=$('liveToggle'), status=$('liveStatus'), list=$('liveList');
+ const renderer=L.canvas({padding:.5});
+ let enabled=false,timer=0,failures=0,markers=new Map(),lastVehicles=[],activeController=null;
+ function readVarint(b,state){let n=0n,shift=0n;for(let i=0;i<10;i++){if(state.i>=b.length)throw Error('truncated varint');const x=b[state.i++];n|=BigInt(x&127)<<shift;if(!(x&128))return n;shift+=7n}throw Error('oversize varint')}
+ function fields(bytes,cb){const s={i:0};while(s.i<bytes.length){const tag=Number(readVarint(bytes,s)),f=tag>>>3,w=tag&7;if(!f)throw Error('invalid tag');let v;if(w===0)v=readVarint(bytes,s);else if(w===1){if(s.i+8>bytes.length)throw Error('truncated fixed64');v=bytes.slice(s.i,s.i+8);s.i+=8}else if(w===2){const n=Number(readVarint(bytes,s));if(!Number.isSafeInteger(n)||n<0||n>bytes.length-s.i)throw Error('invalid length');v=bytes.subarray(s.i,s.i+n);s.i+=n}else if(w===5){if(s.i+4>bytes.length)throw Error('truncated fixed32');v=bytes.slice(s.i,s.i+4);s.i+=4}else throw Error('unsupported wire type');cb(f,w,v)}}
+ function decode(bytes){if(bytes.byteLength>MAX_BYTES)throw Error('response too large');const b=new Uint8Array(bytes),entities=[];let feedTs=null;fields(b,(f,w,v)=>{if(f===1&&w===2)fields(v,(hf,hw,hv)=>{if(hf===3&&hw===0)feedTs=Number(hv)});if(f===2&&w===2){let id='',deleted=false,veh=null;fields(v,(ef,ew,ev)=>{if(ef===1&&ew===2)id=new TextDecoder().decode(ev);if(ef===3&&ew===0)deleted=!!Number(ev);if(ef===4&&ew===2)veh=ev});if(!deleted&&veh){let route='',lat=null,lon=null,ts=null;fields(veh,(vf,vw,vv)=>{if(vf===1&&vw===2)fields(vv,(df,dw,dv)=>{if(df===5&&dw===2)route=new TextDecoder().decode(dv)});if(vf===2&&vw===2)fields(vv,(pf,pw,pv)=>{if(pf===1&&pw===5)lat=new DataView(pv.buffer,pv.byteOffset,4).getFloat32(0,true);if(pf===2&&pw===5)lon=new DataView(pv.buffer,pv.byteOffset,4).getFloat32(0,true)});if(vf===5&&vw===0)ts=Number(vv)});if(id&&route&&Number.isFinite(lat)&&Number.isFinite(lon)&&Number.isFinite(ts))entities.push({id,route,lat,lon,ts})}}});return {feedTs,entities}}
+ function routeMap(){const m=new Map;try{for(const p of TM_GTFS_STATIC.patterns||[]){if(!p.id||!p.code)continue;const name=String(p.name||p.code),aliases=[];for(const side of name.split('||')){const match=side.trim().match(/^([A-Z]{1,2}\d{1,4}[A-Z]?)\s+/);if(match&&!aliases.includes(match[1]))aliases.push(match[1])}const val={code:aliases.length?aliases.join(' · '):String(p.code),name};if(!m.has(String(p.id)))m.set(String(p.id),new Map);m.get(String(p.id)).set(val.code+'|'+val.name,val)}}catch{}return m}
+ const routes=routeMap();
+ function routeDescription(raw){const parts=String(raw||'').split('||').map(x=>x.trim().replace(/^[A-Z]{1,2}\d{1,4}[A-Z]?\s+/,'' )).filter(Boolean);return parts.length?parts.join(' – '):String(raw||'Ruta sin nombre')} 
+ function clear(){for(const m of markers.values())m.remove();markers.clear();lastVehicles=[];list.replaceChildren()}
+ function render(data){const now=Date.now()/1000,feedAge=Number.isFinite(data.feedTs)?now-data.feedTs:Infinity;
+  if(feedAge>MAX_AGE||feedAge< -30){clear();status.textContent=feedAge< -30?'La hora del feed no coincide con la del dispositivo; ubicaciones ocultas.':'Feed de posiciones desactualizado; ubicaciones ocultas.';status.dataset.state='stale';return}
+  const freshCandidates=data.entities.filter(v=>now-v.ts>=-30&&now-v.ts<=MAX_AGE&&v.lat>=4.45&&v.lat<=4.90&&v.lon>=-74.25&&v.lon<=-73.85);
+  lastVehicles=freshCandidates.filter(v=>routes.has(v.route)).sort((a,b)=>b.ts-a.ts); 
+  const present=new Set(lastVehicles.map(v=>v.id));for(const [id,m] of markers)if(!present.has(id)){m.remove();markers.delete(id)}
+  const fragment=document.createDocumentFragment();
+  const routeCounts=new Map;
+  for(const v of lastVehicles){const route=[...routes.get(v.route).values()][0],age=Math.max(0,Math.round(now-v.ts));let m=markers.get(v.id);
+   if(!m){m=L.circleMarker([v.lat,v.lon],{renderer,radius:6,color:'#fff',weight:2,fillColor:'#087f8c',fillOpacity:.95}).addTo(map);markers.set(v.id,m)}else m.setLatLng([v.lat,v.lon]);
+   const tip=document.createElement('span');tip.textContent=`Ruta ${route.code} · ${routeDescription(route.name)} · dato hace ${age}s · sentido desconocido`;m.bindTooltip(tip,{direction:'top',sticky:true});
+   const rc=routeCounts.get(route.code)||{name:routeDescription(route.name),count:0};rc.count++;routeCounts.set(route.code,rc)
+  }
+  [...routeCounts.entries()].sort((a,b)=>b[1].count-a[1].count).slice(0,12).forEach(([code,v])=>{const row=document.createElement('div');row.style.cssText='padding:4px 2px;border-top:1px solid #e5ebef';row.textContent=`${code} · ${v.name} — ${v.count} buses visibles (sentido desconocido)`;fragment.append(row)});
+  if(routeCounts.size>12){const more=document.createElement('div');more.style.cssText='padding:4px 2px;color:#526972';more.textContent=`Se muestran las 12 rutas con más buses; ${lastVehicles.length} vehículos están en el mapa.`;fragment.append(more)}list.replaceChildren(fragment);
+  status.textContent=lastVehicles.length?`Feed hace ${Math.max(0,Math.round(feedAge))}s · ${lastVehicles.length} de ${freshCandidates.length} posiciones recientes coinciden con el GTFS; las demás se ocultan.`:'Feed actualizado, pero ninguna posición reciente coincide con el catálogo de rutas.';
+  status.dataset.state=lastVehicles.length?'online':'empty';
+ }
+ async function readBounded(response){const declared=Number(response.headers.get('content-length')||0);if(declared>MAX_BYTES)throw Error('respuesta demasiado grande');if(!response.body){const fallback=await response.arrayBuffer();if(fallback.byteLength>MAX_BYTES)throw Error('respuesta demasiado grande');return fallback}const reader=response.body.getReader(),chunks=[];let total=0;try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>MAX_BYTES){await reader.cancel();throw Error('respuesta demasiado grande')}chunks.push(value)}}finally{reader.releaseLock()}const out=new Uint8Array(total);let offset=0;for(const chunk of chunks){out.set(chunk,offset);offset+=chunk.byteLength}return out.buffer}
+ function schedule(ms=30000){clearTimeout(timer);if(enabled&&!document.hidden)timer=setTimeout(poll,ms)}
+ async function poll(){if(!enabled||document.hidden||activeController)return;status.textContent='Consultando posiciones…';const ctrl=new AbortController;activeController=ctrl;const timeout=setTimeout(()=>ctrl.abort(),12000);try{const r=await fetch(ORIGIN+'/positions.pb',{mode:'cors',cache:'no-store',signal:ctrl.signal,headers:{Accept:'application/x-protobuf'}});if(!r.ok)throw Error('HTTP '+r.status);const type=(r.headers.get('content-type')||'').toLowerCase();if(!type.includes('protobuf')&&!type.includes('octet-stream'))throw Error('content-type inesperado');const data=decode(await readBounded(r));if(!Number.isFinite(data.feedTs)||data.feedTs<=0)throw Error('feed sin cabecera o marca de tiempo');failures=0;render(data);schedule(30000)}catch(e){if(e.name==='AbortError'&&!enabled)return;failures++;status.textContent=(e.name==='AbortError'?'Tiempo de espera agotado':e.message.includes('Failed to fetch')?'Sin conexión o CORS no disponible':`Error de feed: ${e.message}`)+'; reintento con demora.';status.dataset.state='error';clear();schedule(Math.min(120000,30000*2**Math.min(failures-1,2)))}finally{clearTimeout(timeout);if(activeController===ctrl)activeController=null}}
+ button.addEventListener('click',()=>{enabled=!enabled;button.setAttribute('aria-pressed',String(enabled));button.textContent=enabled?'Ocultar':'Mostrar';if(enabled){if(document.hidden){status.textContent='Pausado mientras la pestaña está oculta.';status.dataset.state='paused'}else poll()}else{clearTimeout(timer);if(activeController)activeController.abort();clear();status.textContent='Apagado; no se consultan datos.';status.dataset.state='off'}});
+ document.addEventListener('visibilitychange',()=>{if(!enabled)return;if(document.hidden){clearTimeout(timer);if(activeController)activeController.abort();status.textContent='Pausado mientras la pestaña está oculta.';status.dataset.state='paused'}else poll()});
+})();
+</script>
+<script>if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}</script></body></html>
