@@ -67,7 +67,7 @@ details{margin-top:8px;font-size:13px}summary{cursor:pointer;font-weight:600}
 #modes button{min-width:0;padding:8px 4px;font-size:13px}
 .transit-sort{display:flex;align-items:center;gap:8px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin:7px 0 10px}.transit-sort label{font-size:12px;color:#475569;font-weight:700;white-space:nowrap}.transit-sort select{font-size:13px;padding:8px;background:#fff}.transit-schedule{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 8px}.transit-schedule #ttime{grid-column:1/-1;justify-self:end;min-width:112px;padding:7px;font-size:14px}.transitplace{padding:10px;background:#fff;border:1px solid #e2e8f0;border-radius:13px;margin:10px 0}.transitplace h3{font-size:13px;line-height:1.35;margin:0 0 7px;color:#334155}.toption{display:block;width:100%;text-align:left;border:1px solid #dbe3ed;background:#fff;padding:10px;border-radius:11px;margin:7px 0;color:#1f2937;cursor:pointer;transition:background .15s,border-color .15s}.toption:hover{border-color:#93c5fd;background:#f8fbff}.toption.chosen{border:2px solid #2563eb;background:#eff6ff;box-shadow:0 1px 4px #2563eb18}.toptop{display:flex;justify-content:space-between;gap:8px;font-size:13px;align-items:center}.topname{min-width:0}.topbadge{color:#1d4ed8;background:#dbeafe;border-radius:20px;padding:3px 8px;font-size:11px;white-space:nowrap}.transitmetrics{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.transitmetric{font-size:11px;color:#475569;background:#f1f5f9;border-radius:20px;padding:4px 7px;white-space:nowrap}.toptxt{display:block;font-size:12px;color:#475569;margin-top:6px;line-height:1.4}.tmExternal{display:inline-block;margin:6px 0;color:#1d4ed8;font-size:13px;font-weight:600;text-decoration:none}
 
-/* Rutas — visual refresh v1.3.0 */
+/* Rutas — visual refresh v1.3.1 */
 :root{--ink:#172b3a;--muted:#718096;--line:#e5ebef;--soft:#f4f7f8;--brand:#087f8c;--brand-dark:#066a74;--paper:#fff;--shadow:0 14px 38px rgba(24,45,58,.17)}
 body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:#edf2f3}
 #map{background:#e9efed}
@@ -82,7 +82,7 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 #body{overflow:auto;padding:16px 18px 18px;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
 #panel.min{width:260px;max-height:none;padding:0;border-radius:18px}#panel.min #body{display:none}#panel.min #hd{margin:0;border:0;padding:12px 14px}#panel.min #tg{transform:none}
 .searchwrap{height:48px;position:relative;display:flex;align-items:center}.searchicon{position:absolute;left:14px;z-index:1;color:#718791;font-size:25px;line-height:1;transform:rotate(-20deg)}
-#q{width:100%;height:48px;padding:0 14px 0 43px;border:1px solid #dfe7e9;border-radius:14px;background:#f8fafb;color:var(--ink);font-size:14px;outline:none;transition:.15s}
+#q{width:100%;height:48px;padding:0 78px 0 43px;border:1px solid #dfe7e9;border-radius:14px;background:#f8fafb;color:var(--ink);font-size:14px;outline:none;transition:.15s}#searchbtn{position:absolute;right:6px;height:36px;padding:0 10px;border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:700;cursor:pointer}
 #q:focus{background:#fff;border-color:#70b9bb;box-shadow:0 0 0 3px rgba(8,127,140,.10)}#q::placeholder{color:#91a0a7}
 #sug{position:relative;z-index:5;list-style:none;margin:4px 0 0;padding:0;background:#fff;border-radius:12px;box-shadow:0 8px 20px rgba(20,45,58,.11)}#sug:not(:empty){border:1px solid var(--line)}#sug li{padding:11px 13px;border-radius:9px;cursor:pointer;font-size:13px;color:var(--ink)}#sug li:hover{background:#f1f7f7}
 .hint{color:var(--muted);font-size:11px;line-height:1.45}.searchhint{margin:8px 1px 17px}
@@ -129,11 +129,11 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 <div id="map"></div>
 <div id="panel">
 <div id="hd">
- <div class="brand"><span class="brandmark" aria-hidden="true">↗</span><div class="brandtext"><div class="brandline"><h1>Rutas</h1><span id="version" title="Versión instalada">v1.3.0</span></div><p>Muévete mejor por Bogotá</p></div></div>
+ <div class="brand"><span class="brandmark" aria-hidden="true">↗</span><div class="brandtext"><div class="brandline"><h1>Rutas</h1><span id="version" title="Versión instalada">v1.3.1</span></div><p>Muévete mejor por Bogotá</p></div></div>
  <button id="tg" aria-label="Contraer panel" title="Contraer">⌄</button>
 </div>
 <div id="body">
- <div class="searchwrap"><span class="searchicon" aria-hidden="true">⌕</span><input id="q" placeholder="¿A dónde quieres ir?" autocomplete="off" aria-label="Busca un lugar o dirección"></div>
+ <div class="searchwrap"><span class="searchicon" aria-hidden="true">⌕</span><input id="q" placeholder="¿A dónde quieres ir?" autocomplete="off" aria-label="Busca un lugar o dirección"><button id="searchbtn" type="button" aria-label="Buscar lugar o dirección">Buscar</button></div>
  <ul id="sug"></ul>
  <div class="hint searchhint">Busca una dirección o toca el mapa para añadir un punto.</div>
  <div class="sectionlabel">CÓMO VAS</div>
@@ -191,24 +191,46 @@ function add(lat,lng,name){stops.push({lat,lng,name:name||`${lat.toFixed(4)}, ${
 map.on('click',async e=>{const {lat,lng}=e.latlng;add(lat,lng);
  try{const r=await(await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lng=${lng}&lon=${lng}`)).json();
  const s=stops.find(x=>x.lat==lat&&x.lng==lng);if(s&&r.display_name){s.name=r.display_name.split(',').slice(0,3).join(',');render()}}catch(e){}});
-function norm(v){return v.replace(/\b(cra|kr|cr|carrera)\.?\s/gi,'Carrera ').replace(/\b(cl|cll|calle)\.?\s/gi,'Calle ').replace(/\b(av|avda)\.?\s/gi,'Avenida ').replace(/\b(diag|dg)\.?\s/gi,'Diagonal ').replace(/\b(tv|trans)\.?\s/gi,'Transversal ').replace(/\s*(#|no\.?|nro\.?)\s*/gi,' ').replace(/\s*-\s*/g,' ').replace(/\s+/g,' ').trim()}
+function norm(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\b(cra|kr|cr)\b\.?\s*/gi,'Carrera ').replace(/\b(cll|cl)\b\.?\s*/gi,'Calle ').replace(/\b(avda|av)\b\.?\s*/gi,'Avenida ').replace(/\b(diag|dg)\b\.?\s*/gi,'Diagonal ').replace(/\b(trans|tv)\b\.?\s*/gi,'Transversal ').replace(/\s+/g,' ').trim()}
 let city=localStorage.city||'Bogotá';
+const BOGOTA_SEARCH_BOUNDS='-74.25,4.90,-73.85,4.45';
+const searchCache=new Map();let searchSerial=0,lastNominatim=0,nominatimQueue=Promise.resolve();
+function nominatimSearch(url){const run=async()=>{const wait=Math.max(0,1100-(Date.now()-lastNominatim));if(wait)await new Promise(resolve=>setTimeout(resolve,wait));lastNominatim=Date.now();const response=await fetch(url);if(!response.ok)throw Error('Nominatim '+response.status);return response.json()};const pending=nominatimQueue.then(run,run);nominatimQueue=pending.catch(()=>{});return pending}
+function addressParts(v){const m=norm(v).replace(/\s*,\s*(?:bogota(?:\s+d\.?c\.?)?|colombia).*$/i,'').match(/^\s*(carrera|calle|diagonal|transversal)\s*([0-9]+\s*[a-z]?(?:\s*(?:bis|este|sur|norte))?)\s*(?:#|n(?:o|ro)\.?)?\s*([0-9]+\s*[a-z]?)\s*(?:-|\s)\s*([0-9]+[a-z]?)\s*$/i);if(!m)return null;const roadType=m[1].toLowerCase();return {roadType,roadNumber:m[2].replace(/\s+/g,'').toLowerCase(),crossType:roadType==='carrera'?'calle':roadType==='calle'?'carrera':null,crossNumber:m[3].replace(/\s+/g,'').toLowerCase(),doorNumber:m[4].replace(/\s+/g,'').toLowerCase()}}
+function isExactColombianAddress(v){return !!addressParts(v)}
+function isBogotaSearchResult(p){const a=p.address||{},city=String(p.city||a.city||a.town||a.municipality||p.properties?.city||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();return /^bogota(?:\s+(?:ciudad|d\.?\s*c\.?))?$/.test(city)}
+function resultAddress(p){const a=p.address||{},street=a.road||a.pedestrian||a.residential||'',house=a.house_number||'',local=a.suburb||a.neighbourhood||a.city||'',prop=p.properties||{};return [street,house,local,p.display_name,prop.name,prop.street,prop.housenumber,prop.district,prop.city].filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
+function addressRelevant(query,p){const parts=addressParts(query);if(!parts)return false;const addr=p.address||{},props=p.properties||{},road=String(addr.road||addr.pedestrian||props.street||''),house=String(addr.house_number||props.housenumber||''),compact=s=>norm(s).toLowerCase().replace(/[^a-z0-9]/g,''),roadText=compact(road),houseText=compact(house),wantRoad=compact(parts.roadType+parts.roadNumber),wantHouse=compact(parts.crossNumber+parts.doorNumber);return (roadText===wantRoad||roadText==='avenida'+wantRoad)&&houseText===wantHouse}
+function reverseGeocodeDistance(p){const lat=Number(p.lat),lon=Number(p.lon??p.lng);return Number.isFinite(lat)&&Number.isFinite(lon)?Math.hypot((lat-4.711)*111000,(lon+74.072)*85000):Infinity}
+function intersectSegments(a,b,c,d){const cos=Math.cos(4.65*Math.PI/180),x=p=>p[0]*111320*cos,y=p=>p[1]*110540,ax=x(a),ay=y(a),bx=x(b),by=y(b),cx=x(c),cy=y(c),rx=bx-ax,ry=by-ay,sx=x(d)-cx,sy=y(d)-cy,den=rx*sy-ry*sx;if(Math.abs(den)<1e-7)return null;const t=((cx-ax)*sy-(cy-ay)*sx)/den,u=((cx-ax)*ry-(cy-ay)*rx)/den;if(t<-.001||t>1.001||u<-.001||u>1.001)return null;return[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]}
+async function lookupStreetIntersection(query){const p=addressParts(query);if(!p||!p.crossType)return null;const fmt=(t,n)=>`${t==='carrera'?'Carrera':t==='calle'?'Calle':t==='avenida'?'Avenida':t==='diagonal'?'Diagonal':'Transversal'} ${n.toUpperCase()}`;const streets=[fmt(p.roadType,p.roadNumber),fmt(p.crossType,p.crossNumber)];
+ const get=async name=>{const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=30&countrycodes=co&addressdetails=1&polygon_geojson=1&viewbox=${BOGOTA_SEARCH_BOUNDS}&bounded=1&q=${encodeURIComponent(name+', Bogotá, Colombia')}`,r=await nominatimSearch(u);return r.filter(x=>{const n=norm(x.name||x.display_name.split(',')[0]).toLowerCase(),want=norm(name).toLowerCase();return n===want&&isBogotaSearchResult(x)&&x.geojson?.type==='LineString'}).map(x=>x.geojson.coordinates)};
+ try{const a=await get(streets[0]);const b=await get(streets[1]),hits=[];for(const x of a)for(const y of b)for(let i=0;i<x.length-1;i++)for(let j=0;j<y.length-1;j++){const point=intersectSegments(x[i],x[i+1],y[j],y[j+1]);if(point&&point[1]>=4.45&&point[1]<=4.90&&point[0]>=-74.25&&point[0]<=-73.85)hits.push(point)}
+  const unique=[...new Map(hits.map(c=>[`${c[0].toFixed(5)},${c[1].toFixed(5)}`,c])).values()].sort((a,b)=>reverseGeocodeDistance({lat:a[1],lon:a[0]})-reverseGeocodeDistance({lat:b[1],lon:b[0]}));if(unique.length!==1)return null;const [lon,lat]=unique[0];return{lat,lon,display_name:`${streets[0]} con ${streets[1]}, Bogotá · intersección, NO la dirección exacta (${p.doorNumber} no está geocodificado)`,approximate:true,exact:false,source:'intersección de vías OSM'}
+ }catch(e){console.warn('Street intersection lookup failed:',e);return null}}
+
 async function geo(v){
- const m=v.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);if(m)return[{lat:+m[1],lon:+m[2],display_name:'Coordenadas '+v}];
- const c=map.getCenter(),vb=`${c.lng-.5},${c.lat+.5},${c.lng+.5},${c.lat-.5}`,out=[];
- const qs=[norm(v),norm(v)+', '+city,v+', '+city];
- for(const q of qs){try{const r=await(await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=co&addressdetails=0&viewbox=${vb}&q=${encodeURIComponent(q)}`)).json();out.push(...r);if(out.length)break}catch(e){}}
- try{const r=await(await fetch(`https://photon.komoot.io/api/?limit=5&lat=${c.lat}&lon=${c.lng}&q=${encodeURIComponent(v)}`)).json();
-  r.features.filter(f=>f.properties.countrycode=='CO').forEach(f=>out.push({lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],display_name:[f.properties.name,f.properties.street,f.properties.housenumber,f.properties.district||f.properties.city].filter(Boolean).join(', ')}))}catch(e){}
- return out}
-async function doSearch(){const v=$('q').value.trim();if(v.length<3){$('sug').innerHTML='';return}$('sug').innerHTML='<li>Buscando direcciones…</li>';
- try{const r=await geo(v);$('sug').innerHTML='';
-  if(!r.length){$('sug').innerHTML='<li>No lo encontré. Prueba el barrio o el nombre del sitio, o toca el mapa.</li>';return}
-  r.slice(0,6).forEach(p=>{const li=document.createElement('li');li.textContent=p.display_name.split(',').slice(0,4).join(',');
-   li.onclick=()=>{add(+p.lat,+p.lon,p.display_name.split(',').slice(0,2).join(','));focusPoint(p.lat,p.lon);$('sug').innerHTML='';$('q').value=''};$('sug').appendChild(li)})
- }catch(e){console.warn('Address search failed:',e);$('sug').innerHTML='<li>No pude consultar las direcciones. Revisa la conexión e inténtalo de nuevo.</li>'}}
-$('q').onkeydown=e=>{if(e.key=='Enter')doSearch()};
-let tm;$('q').oninput=()=>{clearTimeout(tm);tm=setTimeout(doSearch,900)};
+ const m=v.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);if(m)return[{lat:+m[1],lon:+m[2],display_name:'Coordenadas '+v,exact:true}];
+ const query=norm(v),q=/bogot[aá]|colombia/i.test(v)?query:`${query}, Bogotá, Colombia`,out=[],seen=new Set(),exactAddress=isExactColombianAddress(v);let providerResponded=false;
+ const add=(p,source)=>{const lat=Number(p.lat??p.geometry?.coordinates?.[1]),lon=Number(p.lon??p.lng??p.geometry?.coordinates?.[0]);if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<4.45||lat>4.90||lon< -74.25||lon> -73.85||!isBogotaSearchResult(p))return;const normalized={...p,lat,lon,source,exact:addressRelevant(v,p),distance:reverseGeocodeDistance({...p,lat,lon})};if(exactAddress&&!normalized.exact)return;const key=`${lat.toFixed(5)},${lon.toFixed(5)}`;if(!seen.has(key)){seen.add(key);out.push(normalized)}};
+ // Fixed Bogotá bounds and city context: search must not drift to Cota or another country when the map is panned.
+ try{const u=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&countrycodes=co&addressdetails=1&viewbox=${BOGOTA_SEARCH_BOUNDS}&bounded=1&q=${encodeURIComponent(q)}`,r=await nominatimSearch(u);providerResponded=true;for(const p of r)add(p,'Nominatim')}catch(e){console.warn('Nominatim failed:',e)}
+ // Photon is a secondary source, biased to Bogotá and constrained to the Bogotá search area.
+ try{const u=`https://photon.komoot.io/api/?limit=10&lat=4.711&lon=-74.072&bbox=${encodeURIComponent('-74.25,4.45,-73.85,4.90')}&q=${encodeURIComponent(q)}`,response=await fetch(u);if(!response.ok)throw Error('Photon '+response.status);const r=await response.json();providerResponded=true;for(const f of r.features||[]){const p=f.properties||{};add({lat:f.geometry?.coordinates?.[1],lon:f.geometry?.coordinates?.[0],display_name:[p.name,p.street,p.housenumber,p.district,p.city].filter(Boolean).join(', '),city:p.city,state:p.state,address:{road:p.street,house_number:p.housenumber,city:p.city},properties:p},'Photon')}}catch(e){console.warn('Photon failed:',e)}
+ // If the full house number is not indexed, offer a clearly-labelled street intersection instead of claiming an exact rooftop match.
+ if(!providerResponded)throw Error('Search services unavailable');
+ if(exactAddress&&!out.some(p=>p.exact)){const intersection=await lookupStreetIntersection(v);if(intersection)out.push({...intersection,distance:reverseGeocodeDistance(intersection)})}
+ return out.sort((a,b)=>Number(b.exact)-Number(a.exact)).slice(0,10)
+}
+async function doSearch(){const v=$('q').value.trim(),serial=++searchSerial;if(v.length<3){$('sug').innerHTML='';return}$('sug').innerHTML='<li>Buscando en Bogotá…</li>';
+ try{const key=v.toLowerCase(),r=searchCache.has(key)?searchCache.get(key):await geo(v);if(serial!==searchSerial||$('q').value.trim()!==v)return;searchCache.set(key,r);$('sug').innerHTML='';
+  if(!r.length){$('sug').innerHTML=isExactColombianAddress(v)?'<li>No encontré una coincidencia exacta para esa nomenclatura en las fuentes abiertas. No colocaré un punto aproximado como si fuera el número correcto; prueba la intersección/barrio o toca el mapa para fijarlo.</li>':'<li>No encontré coincidencias confiables en Bogotá. Prueba añadir el barrio o toca el mapa.</li>';return}
+  r.slice(0,6).forEach(p=>{const li=document.createElement('li');li.textContent=p.approximate?p.display_name:p.display_name.split(',').slice(0,5).join(',');
+   li.onclick=()=>{const stopName=p.approximate?p.display_name:p.display_name.split(',').slice(0,3).join(',');add(+p.lat,+p.lon,stopName);focusPoint(p.lat,p.lon);searchSerial++;$('sug').innerHTML='';$('q').value=''};$('sug').appendChild(li)})
+ }catch(e){console.warn('Address search failed:',e);if(serial===searchSerial)$('sug').innerHTML='<li>No pude consultar las direcciones. Revisa la conexión e inténtalo de nuevo.</li>'}}
+$('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doSearch()}};
+$('searchbtn').onclick=doSearch;
+$('q').oninput=()=>{searchSerial++;$('sug').innerHTML=''};
 $('hd').onclick=()=>{const p=$('panel');p.classList.toggle('min');const collapsed=p.classList.contains('min');$('tg').textContent=collapsed?'⌃':'⌄';$('tg').setAttribute('aria-label',collapsed?'Expandir panel':'Contraer panel')};
 document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('#modes button').forEach(x=>x.classList.toggle('on',x==b));$('share').textContent=mode==='transit'?'Abrir primer tramo en Google Maps':'Abrir en Google Maps';if(stops.length>1)go()});
 function panelPadding(){
