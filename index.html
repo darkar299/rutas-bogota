@@ -129,7 +129,7 @@ body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-ser
 <div id="map"></div>
 <div id="panel">
 <div id="hd">
- <div class="brand"><span class="brandmark" aria-hidden="true">↗</span><div class="brandtext"><div class="brandline"><h1>Rutas</h1><span id="version" title="Versión experimental: grupos de rutas de bus en pruebas">v1.5.0 experimental</span></div><p>Muévete mejor por Bogotá</p></div></div>
+ <div class="brand"><span class="brandmark" aria-hidden="true">↗</span><div class="brandtext"><div class="brandline"><h1>Rutas</h1><span id="version" title="Versión experimental: grupos de rutas de bus en pruebas">v1.5.4 experimental</span></div><p>Muévete mejor por Bogotá</p></div></div>
  <button id="tg" aria-label="Contraer panel" title="Contraer">⌄</button>
 </div>
 <div id="body">
@@ -395,7 +395,7 @@ function showRt(k){const rt=alts[k];roadCurrentIndex=k;
 
 const TM_GIS={source:'TRANSMILENIO S.A. · GTFS estático 2026-10-13'};
 const TM_CELL=.004,TM_X=111320*Math.cos(4.65*Math.PI/180),TM_Y=110540;
-let tmStops=[],tmGrid={},tmMembership=[],tmPaths={},tmDataPromise=null,transitResults=[],transitChoices=[],transitSort='transfers',transitModeFilter='all',transitTimeMode='none',transitTimeValue='';
+let tmStops=[],tmGrid={},tmMembership=[],tmPaths={},tmDataPromise=null,tmGeometryRejectedCount=0,transitResults=[],transitChoices=[],transitSort='transfers',transitModeFilter='all',transitTransferFilter='all',transitTimeMode='none',transitTimeValue='';
 function tmDist(a,b){return Math.hypot((a.lng-b.lng)*TM_X,(a.lat-b.lat)*TM_Y)}
 function tmXY(p){return [p[0]*TM_X,p[1]*TM_Y]}
 function pathFromLL(ll){const xy=ll.map(tmXY),cum=[0];for(let i=1;i<xy.length;i++)cum.push(cum[i-1]+Math.hypot(xy[i][0]-xy[i-1][0],xy[i][1]-xy[i-1][1]));return {ll,xy,cum,len:cum.at(-1)}}
@@ -424,34 +424,52 @@ function rotateClosedPath(path,along){
  const start=((along%total)+total)%total,tail=pathSlice(path,start,total),head=pathSlice(path,0,start),joined=tail.concat(head.slice(1));
  return pathFromLL(joined)
 }
+const MAX_SHAPE_SNAP_METERS=150;
+function projectCandidates(p,path){
+ const q=tmXY([p.lng,p.lat]),out=[];
+ for(let i=0;i<path.xy.length-1;i++){
+  const a=path.xy[i],b=path.xy[i+1],dx=b[0]-a[0],dy=b[1]-a[1],sq=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/sq)),x=a[0]+dx*t,y=a[1]+dy*t,dist=Math.hypot(q[0]-x,q[1]-y);
+  if(dist<=MAX_SHAPE_SNAP_METERS)out.push({dist,along:path.cum[i]+Math.sqrt(sq)*t,coord:[x/TM_X,y/TM_Y]})
+ }
+ out.sort((a,b)=>a.along-b.along||a.dist-b.dist);const unique=[];for(const c of out){const prev=unique.at(-1);if(prev&&Math.abs(c.along-prev.along)<3){if(c.dist<prev.dist)unique[unique.length-1]=c}else unique.push(c)}return unique
+}
+function alignShapeStops(seq,path,first){
+ const rows=[[{...first,cost:first.dist,prev:-1}]];
+ for(let i=1;i<seq.length;i++){
+  const stop=tmStops[seq[i]],priorStop=tmStops[seq[i-1]],straight=tmDist(priorStop,stop),prior=rows[i-1],next=[];
+  for(const c of projectCandidates(stop,path)){
+   let bestCost=Infinity,bestPrev=-1;
+   for(let j=0;j<prior.length;j++){
+    const before=prior[j],progress=c.along-before.along;if(progress< -5||progress>Math.max(7000,straight*15))continue;
+    const excess=Math.max(0,progress-Math.max(900,straight*3)),cost=before.cost+c.dist+Math.min(25,excess*.0005);
+    if(cost<bestCost){bestCost=cost;bestPrev=j}
+   }
+   if(bestPrev>=0)next.push({...c,cost:bestCost,prev:bestPrev})
+  }
+  if(!next.length)return null;rows.push(next)
+ }
+ const last=rows.at(-1);let index=last.reduce((best,c,i)=>c.cost<last[best].cost?i:best,0),positions=Array(seq.length),snaps=Array(seq.length),maxSnap=0;
+ for(let i=rows.length-1;i>=0;i--){const c=rows[i][index];positions[i]=c.along;snaps[i]=c.coord;maxSnap=Math.max(maxSnap,c.dist);index=c.prev}for(let i=1;i<positions.length;i++)if(positions[i]<positions[i-1])positions[i]=positions[i-1]
+ const bestIndex=last.reduce((best,c,i)=>c.cost<last[best].cost?i:best,0);return {positions,snaps,score:last[bestIndex].cost,maxSnap}
+}
 function matchRouteShape(seq,basePath){
  const candidates=[];
  for(const reversed of [false,true]){
-  let path=reversed?pathFromLL(basePath.ll.slice().reverse()):basePath;
-  let first=projectPath(tmStops[seq[0]],path);
-  if(tmDist({lat:path.ll[0][1],lng:path.ll[0][0]},{lat:path.ll.at(-1)[1],lng:path.ll.at(-1)[0]})<=35){path=rotateClosedPath(path,first.along);first=projectPath(tmStops[seq[0]],path)}
-  const positions=[first.along],snaps=[first.coord];let score=first.dist,prev=first.along,prevStop=tmStops[seq[0]];
-  for(let i=1;i<seq.length;i++){
-   const stop=tmStops[seq[i]],straight=tmDist(prevStop,stop);let best={dist:Infinity,along:prev,coord:[stop.lng,stop.lat],cost:Infinity};
-   for(let k=0;k<path.xy.length-1;k++){
-    if(path.cum[k+1]<prev-35)continue;
-    const a=path.xy[k],b=path.xy[k+1],dx=b[0]-a[0],dy=b[1]-a[1],sq=dx*dx+dy*dy||1,q=tmXY([stop.lng,stop.lat]),t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/sq)),px=a[0]+dx*t,py=a[1]+dy*t,along=path.cum[k]+Math.sqrt(sq)*t,dist=Math.hypot(q[0]-px,q[1]-py);
-    if(along<prev-35)continue;
-    const excess=Math.max(0,along-prev-Math.max(900,straight*3));const cost=dist+excess*.015;
-    if(cost<best.cost||best.cost===undefined)best={dist,along,coord:[px/TM_X,py/TM_Y],cost}
-   }
-   // If a route's shape has a small discontinuity, attach this stop to its nearest forward segment.
-   if(!Number.isFinite(best.dist))best=projectPath(stop,path);
-   positions.push(best.along);snaps.push(best.coord);score+=best.dist+Math.max(0,best.dist-100)*1.5;prev=best.along;prevStop=stop
+  const oriented=reversed?pathFromLL(basePath.ll.slice().reverse()):basePath,closed=tmDist({lat:oriented.ll[0][1],lng:oriented.ll[0][0]},{lat:oriented.ll.at(-1)[1],lng:oriented.ll.at(-1)[0]})<=35;
+  const starts=projectCandidates(tmStops[seq[0]],oriented).sort((a,b)=>a.dist-b.dist).filter((c,i,a)=>c.dist<=a[0].dist+20&&a.findIndex(x=>Math.abs(x.along-c.along)<5)===i).slice(0,4);
+  for(const start of starts){
+   let path=closed?rotateClosedPath(oriented,start.along):oriented,first=projectPath(tmStops[seq[0]],path);
+   if(first.dist>MAX_SHAPE_SNAP_METERS)continue;
+   const aligned=alignShapeStops(seq,path,first);if(!aligned)continue;
+   candidates.push({path,...aligned,reversed,geometryValid:true})
   }
-  candidates.push({path,positions,snaps,score,reversed})
  }
- candidates.sort((a,b)=>a.score-b.score);return candidates[0]
+ candidates.sort((a,b)=>a.score-b.score);return candidates[0]||{geometryValid:false,reason:'GTFS shape cannot be matched to its ordered stops within 150 m'}
 }
 async function loadTM(){
  if(tmDataPromise)return tmDataPromise;
  tmDataPromise=Promise.resolve().then(()=>{
-  const d=TM_GTFS_STATIC,today=gtfsTodayInfo(d);
+  const d=TM_GTFS_STATIC,today=gtfsTodayInfo(d);tmGeometryRejectedCount=0;
   tmStops=d.stops.map((s,i)=>({index:i,lat:s[0],lng:s[1],name:s[2]||'Paradero',parent:s[3]||''}));
   tmGrid={};tmStops.forEach(s=>{const k=`${Math.floor(s.lat/TM_CELL)},${Math.floor(s.lng/TM_CELL)}`;(tmGrid[k]||(tmGrid[k]=[])).push(s)});
   Object.entries(d.shapes).forEach(([id,coords])=>{tmPaths[id]=pathFromLL(coords.map(p=>[p[1],p[0]]))});
@@ -461,8 +479,8 @@ async function loadTM(){
    let path=tmPaths[raw.shape];if(!path||raw.st.length<2||raw.st.length!==raw.min.length)return;
    const wait=gtfsWaitMinutes(raw.svc,today.active);if(today.covered&&!Number.isFinite(wait))return;
    const seq=raw.st.map(Number);if(seq.some(idx=>!tmStops[idx]))return;
-   const matched=matchRouteShape(seq,path);path=matched.path;
-   const p={id:`${raw.id}:${i}`,code:raw.code||raw.id||'Ruta',name:raw.name||raw.code||raw.id||'Ruta',from:raw.name?.split('||')[0]?.trim()||'',to:raw.name?.split('||').at(-1)?.trim()||'',kind:'Bus',component:raw.component,componentSource:raw.componentSource,feeder:!!raw.feeder,seq,mins:raw.min.map(Number),departures:Object.entries(raw.dep||{}).filter(([id])=>today.active.has(String(id))).flatMap(([,times])=>times.map(Number)).sort((a,b)=>a-b),path,waitMin:Number.isFinite(wait)?wait:12,positions:matched.positions,snaps:matched.snaps,fallbackPos:[0]};
+   const matched=matchRouteShape(seq,path);if(!matched.geometryValid){tmGeometryRejectedCount++;return}path=matched.path;
+   const p={geometryValid:true,maxSnapMeters:matched.maxSnap,id:`${raw.id}:${i}`,code:raw.code||raw.id||'Ruta',name:raw.name||raw.code||raw.id||'Ruta',from:raw.name?.split('||')[0]?.trim()||'',to:raw.name?.split('||').at(-1)?.trim()||'',kind:'Bus',component:raw.component,componentSource:raw.componentSource,feeder:!!raw.feeder,seq,mins:raw.min.map(Number),departures:Object.entries(raw.dep||{}).filter(([id])=>today.active.has(String(id))).flatMap(([,times])=>times.map(Number)).sort((a,b)=>a-b),path,waitMin:Number.isFinite(wait)?wait:12,positions:matched.positions,snaps:matched.snaps,fallbackPos:[0]};
    let cumulative=0;for(let j=0;j<p.seq.length;j++){
     const stop=tmStops[p.seq[j]];if(!stop)return;
     if(j){const prev=tmStops[p.seq[j-1]];cumulative+=tmDist(prev,stop)}p.fallbackPos[j]=cumulative;
@@ -472,7 +490,7 @@ async function loadTM(){
   });
   // Discard route stop index records for patterns rejected due to incomplete GTFS geometry.
   tmMembership=Array.from({length:tmStops.length},()=>[]);patterns.forEach(p=>p.seq.forEach((idx,i)=>tmMembership[idx].push({p,i})));
-  return {patterns,stops:tmStops,updated:d.updated,source:TM_GIS.source,date:today.date,calendarCovered:today.covered}
+  return {patterns,stops:tmStops,updated:d.updated,source:TM_GIS.source,date:today.date,calendarCovered:today.covered,rejectedGeometryPatterns:tmGeometryRejectedCount}
  });return tmDataPromise
 }
 function endpointCandidates(point,paths,maxWalk=1500){const out=new Map(),allowed=new Set(paths),hasFeeder=paths.some(p=>p.feeder),radius=hasFeeder?maxWalk:900,candidates=nearbyStops(point,radius),feederDistances=candidates.filter(({s})=>tmMembership[s.index].some(m=>allowed.has(m.p)&&m.p.feeder)).map(x=>x.d),nearestFeeder=feederDistances.length?Math.min(...feederDistances):Infinity,feederLimit=nearestFeeder<=900?Math.min(900,maxWalk):maxWalk;
@@ -482,15 +500,13 @@ function endpointCandidates(point,paths,maxWalk=1500){const out=new Map(),allowe
  }}
  out.forEach(a=>{a.sort((x,y)=>x.walk-y.walk);if(a.length>6)a.length=6});return out
 }
-function segmentMeters(p,i,j){const x=p.positions[j]-p.positions[i];return x>5?x:p.fallbackPos[j]-p.fallbackPos[i]}
-function makeBusLeg(p,i,j){const a=tmStops[p.seq[i]],b=tmStops[p.seq[j]],projected=p.positions[j]-p.positions[i],hasShapeSegment=Math.abs(projected)>5,meters=hasShapeSegment?Math.abs(projected):Math.max(0,p.fallbackPos[j]-p.fallbackPos[i]),minutes=Math.max(.5,p.mins[j]-p.mins[i]);
- let coords=hasShapeSegment?pathSlice(p.path,p.positions[i],p.positions[j]):[];if(projected< -5)coords.reverse();
- const startSnap=p.snaps?.[i],endSnap=p.snaps?.[j];
- if(coords.length<2)coords=[[a.lng,a.lat],[b.lng,b.lat]];
- else{
-  if(startSnap&&tmDist(a,{lat:startSnap[1],lng:startSnap[0]})>8)coords=[[a.lng,a.lat],startSnap,...coords.slice(1)];
-  if(endSnap&&tmDist(b,{lat:endSnap[1],lng:endSnap[0]})>8)coords=[...coords.slice(0,-1),endSnap,[b.lng,b.lat]];
- }
+function segmentMeters(p,i,j){if(!p?.geometryValid||!Number.isFinite(p.positions?.[i])||!Number.isFinite(p.positions?.[j]))return NaN;const x=p.positions[j]-p.positions[i];return Math.abs(x)>5?Math.abs(x):NaN}
+function makeBusLeg(p,i,j){const a=tmStops[p.seq[i]],b=tmStops[p.seq[j]],projected=p.positions[j]-p.positions[i];if(!p.geometryValid||!Number.isFinite(projected)||Math.abs(projected)<=5)return null;const meters=Math.abs(projected),minutes=Math.max(.5,p.mins[j]-p.mins[i]);
+ let coords=pathSlice(p.path,p.positions[i],p.positions[j]);if(projected<0)coords.reverse();
+ const startSnap=p.snaps?.[i],endSnap=p.snaps?.[j];if(coords.length<2)return null;
+ if(startSnap&&tmDist(a,{lat:startSnap[1],lng:startSnap[0]})>8)coords=[[a.lng,a.lat],startSnap,...coords.slice(1)];
+ if(endSnap&&tmDist(b,{lat:endSnap[1],lng:endSnap[0]})>8)coords=[...coords.slice(0,-1),endSnap,[b.lng,b.lat]];
+ // The only connectors allowed are the verified <=150 m snaps checked above.
  return {type:'bus',coords,meters,minutes,path:p,fromStop:a,toStop:b,from:a.name||'Paradero',to:b.name||'Paradero',boardIndex:i,alightIndex:j}}
 function optionDistanceMeters(o){return (o?.parts||[]).reduce((sum,part)=>sum+Math.max(0,Number(part.meters)||0),0)}
 function routeOption(parts,legs,transferCount=0){
@@ -522,76 +538,90 @@ function addWalk(parts,a,b){const meters=tmDist(a,b)*1.25;if(meters>5)parts.push
 function transitRouteKey(o){return o.legs.map(l=>`${l.path?.feeder?'ALI:':l.path?.component==='tm'?'TM:':'SITP:'}${String(l.path?.code||l.path?.id||'ruta').trim().toUpperCase()}`).join(' → ')}
 function transitRouteLabel(o){return o.legs.map(l=>`${l.path?.feeder?'Alimentador ':''}${l.path?.code||l.path?.id||'Ruta'}`).join(' → ')}
 function diversifyTransitOptions(ranked,limit=30){const groups=new Map;for(const o of ranked){const key=transitRouteKey(o);let list=groups.get(key);if(!list)groups.set(key,list=[]);list.push(o)}const buckets=[...groups.values()];if(!buckets.length)return [];const out=[];for(let i=0;out.length<limit;i++){let added=false;for(const list of buckets){if(list[i]){out.push(list[i]);added=true;if(out.length>=limit)break}}if(!added)break}return out}
+function hasUselessTransferLoop(o){
+ // A route that boards and alights at the identical GTFS stop contributes no
+ // geographic progress. It is only rejected inside a multi-leg itinerary,
+ // where the traveler would immediately leave that same stop for another bus.
+ // Keep standalone circular routes: they may be useful as a complete trip.
+ if(!o||o.transfers<1||!Array.isArray(o.legs)||o.legs.length<2)return false;
+ return o.legs.some(l=>{const p=l.path,i=l.boardIndex,j=l.alightIndex;return p&&Number.isInteger(i)&&Number.isInteger(j)&&i!==j&&p.seq?.[i]===p.seq?.[j]});
+}
 function dedupeTransitOptions(options,limit=30,preserveFeeders=false,preserveVariants=false,walkFirst=transitSort==='walking'){
  const best=new Map(),stopKey=s=>String(s?.name||`${Number(s?.lat||0).toFixed(4)},${Number(s?.lng||0).toFixed(4)}`).toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g,' ').trim();
- for(const o of options){
+ for(const o of options){if(hasUselessTransferLoop(o))continue; 
   const key=o.legs.map(l=>`${String(l.path?.code||l.path?.id||'ruta').trim().toUpperCase()}:${stopKey(l.fromStop)}>${stopKey(l.toStop)}`).join('|');
-  const prior=best.get(key);if(!prior||o.minutes<prior.minutes)best.set(key,o)
+  const prior=best.get(key);if(!prior||(walkFirst?(o.walkMeters<prior.walkMeters||(o.walkMeters===prior.walkMeters&&o.minutes<prior.minutes)):o.minutes<prior.minutes))best.set(key,o)
  }
  const ranked=[...best.values()].sort((a,b)=>walkFirst||preserveFeeders?(a.walkMeters-b.walkMeters||a.transfers-b.transfers||a.minutes-b.minutes||a.totalMeters-b.totalMeters):(a.minutes-b.minutes||a.transfers-b.transfers||a.totalMeters-b.totalMeters));if(!preserveFeeders)return diversifyTransitOptions(ranked,limit);
  const feeders=diversifyTransitOptions(ranked.filter(o=>o.legs.some(l=>l.path?.feeder)),limit),other=diversifyTransitOptions(ranked.filter(o=>!o.legs.some(l=>l.path?.feeder)),limit);return [...feeders,...other]
 }
 function directOptions(a,b,paths,requireTrunk=false){const allowed=new Set(paths),starts=endpointCandidates(a,paths),ends=endpointCandidates(b,paths,1200),out=[],seen=new Set();
  for(const [p,boards] of starts){if(!allowed.has(p)||(requireTrunk&&p.component!=='tm'))continue;const alights=ends.get(p);if(!alights)continue;
-  for(const x of boards)for(const y of alights){if(y.index<=x.index)continue;const leg=makeBusLeg(p,x.index,y.index),parts=[];addWalk(parts,a,x.stop);parts.push(leg);addWalk(parts,y.stop,b);
+  for(const x of boards)for(const y of alights){if(y.index<=x.index)continue;const leg=makeBusLeg(p,x.index,y.index);if(!leg)continue;const parts=[];addWalk(parts,a,x.stop);parts.push(leg);addWalk(parts,y.stop,b);
    const key=`${p.id}:${x.index}:${y.index}`;if(seen.has(key))continue;seen.add(key);out.push(routeOption(parts,[leg],0))}}
  return dedupeTransitOptions(out,30,paths.some(p=>p.feeder),transitTimeMode!=='none')
 }
 let transferCache=new Map();
 function transferLinks(stop){if(transferCache.has(stop.index))return transferCache.get(stop.index);const radius=stop.parent?360:150,links=[];
  for(const {s,d} of nearbyStops(stop,radius)){if(s.index===stop.index)links.push({s,d:0});else if(stop.parent&&s.parent===stop.parent&&d<=360)links.push({s,d:d*1.25});else if(d<=120)links.push({s,d:d*1.25})}
- transferCache.set(stop.index,links);return links}
-function transferOptions(a,b,paths,requireTrunk=false){const allowed=new Set(paths),starts=endpointCandidates(a,paths),ends=endpointCandidates(b,paths,1200),out=[],seen=new Set();let examined=0;
- for(const [p1,boards] of starts){if(!allowed.has(p1))continue;for(const x of boards){
+ if(transferCache.size>=256)transferCache.delete(transferCache.keys().next().value);transferCache.set(stop.index,links);return links}
+function transferOptions(a,b,paths,requireTrunk=false){
+ const allowed=new Set(paths),starts=endpointCandidates(a,paths),ends=endpointCandidates(b,paths,1200),pool=new Map();let examined=0;
+ const stopKey=s=>String(s?.name||`${Number(s?.lat||0).toFixed(4)},${Number(s?.lng||0).toFixed(4)}`).toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g,' ').trim();
+ const cmp=(x,y)=>transitSort==='walking'?(x.walkMeters-y.walkMeters||x.minutes-y.minutes):transitSort==='distance'?(x.totalMeters-y.totalMeters||x.minutes-y.minutes):(x.minutes-y.minutes||x.walkMeters-y.walkMeters);
+ const prune=()=>{const keep=[...pool.values()].sort(cmp).slice(0,360);pool.clear();for(const c of keep)pool.set(c.key,c)};
+ search: for(const [p1,boards] of starts){if(!allowed.has(p1))continue;for(const x of boards){
   for(let j=x.index+1;j<p1.seq.length;j++){
    const s1=tmStops[p1.seq[j]];
-   for(const link of transferLinks(s1)){
-    for(const m of tmMembership[link.s.index]){const p2=m.p;if(p1===p2||!allowed.has(p2)||(requireTrunk&&p1.component!=='tm'&&p2.component!=='tm'))continue;const dests=ends.get(p2);if(!dests)continue;
-     for(const y of dests){if(y.index<=m.i)continue;if(++examined>240000)return dedupeTransitOptions(out,30,paths.some(p=>p.feeder),transitTimeMode!=='none');
-      const key=`${p1.id}:${x.index}:${j}:${p2.id}:${m.i}:${y.index}`;if(seen.has(key))continue;seen.add(key);
-      const l1=makeBusLeg(p1,x.index,j),l2=makeBusLeg(p2,m.i,y.index),parts=[];addWalk(parts,a,x.stop);parts.push(l1);
-      const transferMeters=link.d;if(transferMeters>5)parts.push({type:'walk',coords:[[s1.lng,s1.lat],[link.s.lng,link.s.lat]],meters:transferMeters,minutes:transferMeters/68,transfer:true});
-      parts.push(l2);addWalk(parts,y.stop,b);out.push(routeOption(parts,[l1,l2],1))
-     }
+   for(const link of transferLinks(s1))for(const m of tmMembership[link.s.index]){
+    const p2=m.p;if(p1===p2||!allowed.has(p2)||(requireTrunk&&p1.component!=='tm'&&p2.component!=='tm'))continue;const dests=ends.get(p2);if(!dests)continue;
+    for(const y of dests){if(y.index<=m.i)continue;if(++examined>240000)break search;
+     const key=`${String(p1.code||p1.id).toUpperCase()}:${stopKey(x.stop)}>${stopKey(s1)}|${String(p2.code||p2.id).toUpperCase()}:${stopKey(link.s)}>${stopKey(y.stop)}`;
+     const walkMeters=x.walk+link.d+y.walk,busMeters=Math.abs(segmentMeters(p1,x.index,j))+Math.abs(segmentMeters(p2,m.i,y.index)),ride=Math.max(.5,p1.mins[j]-p1.mins[x.index])+Math.max(.5,p2.mins[y.index]-p2.mins[m.i]),wait=(Number(p1.waitMin)||0)+(Number(p2.waitMin)||0),minutes=walkMeters/68+ride+wait+4,totalMeters=walkMeters+busMeters;if(!Number.isFinite(busMeters))continue;
+     const c={key,p1,x,j,s1,link,p2,m,y,walkMeters,busMeters,minutes,totalMeters,transfers:1},prior=pool.get(key);if(!prior||cmp(c,prior)<0)pool.set(key,c);
+     if(pool.size>720)prune();
     }
    }
   }
  }}
- return dedupeTransitOptions(out,30,paths.some(p=>p.feeder),transitTimeMode!=='none')
+ const chosen=[...pool.values()].sort(cmp).slice(0,240),out=[];
+ for(const c of chosen){const {p1,x,j,s1,link,p2,m,y}=c,l1=makeBusLeg(p1,x.index,j),l2=makeBusLeg(p2,m.i,y.index);if(!l1||!l2)continue;const parts=[];addWalk(parts,a,x.stop);parts.push(l1);if(link.d>5)parts.push({type:'walk',coords:[[s1.lng,s1.lat],[link.s.lng,link.s.lat]],meters:link.d,minutes:link.d/68,transfer:true});parts.push(l2);addWalk(parts,y.stop,b);out.push(routeOption(parts,[l1,l2],1))}
+ return dedupeTransitOptions(out,240,paths.some(p=>p.feeder),transitTimeMode!=='none')
 }
 function twoTransferOptions(a,b,paths,requireTrunk=false){
- const allowed=new Set(paths),starts=endpointCandidates(a,paths),ends=endpointCandidates(b,paths,1200),out=[],seen=new Set(),future=new Map();let examined=0;
- // Work backwards from stops near the destination to index every valid final connection. This avoids spending the search budget on buses that cannot get near the destination.
- buildFutureIndex: for(const [p3,dests] of ends){if(!allowed.has(p3))continue;for(const y of dests){
-  for(let i3=0;i3<y.index;i3++){
-   const stop3=tmStops[p3.seq[i3]];
+ const allowed=new Set(paths),starts=endpointCandidates(a,paths),ends=endpointCandidates(b,paths,1200),future=new Map(),pool=new Map();let indexed=0,examined=0;
+ const stopKey=s=>String(s?.name||`${Number(s?.lat||0).toFixed(4)},${Number(s?.lng||0).toFixed(4)}`).toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g,' ').trim();
+ const cmp=(x,y)=>transitSort==='walking'?(x.walkMeters-y.walkMeters||x.minutes-y.minutes):transitSort==='distance'?(x.totalMeters-y.totalMeters||x.minutes-y.minutes):(x.minutes-y.minutes||x.walkMeters-y.walkMeters);
+ const prune=()=>{const keep=[...pool.values()].sort(cmp).slice(0,240);pool.clear();for(const c of keep)pool.set(c.key,c)};
+ // Reverse index only a few candidate continuations per intermediate boarding point.
+ buildFuture: for(const [p3,dests] of ends){if(!allowed.has(p3))continue;for(const y of dests){
+  for(let i3=0;i3<y.index;i3++){const stop3=tmStops[p3.seq[i3]];
    for(const link2 of transferLinks(stop3))for(const m2 of tmMembership[link2.s.index]){
     const p2=m2.p;if(!allowed.has(p2)||p2===p3)continue;
     for(let i2=0;i2<m2.i;i2++){
-     if(++examined>120000)break buildFutureIndex;
+     if(++indexed>8000)break buildFuture;
      let byIndex=future.get(p2);if(!byIndex)future.set(p2,byIndex=new Map());let targets=byIndex.get(i2);if(!targets)byIndex.set(i2,targets=[]);
-     targets.push({p3,i3,y,j2:m2.i,link2});
+     if(targets.length<3)targets.push({p3,i3,y,j2:m2.i,link2});
     }
    }
   }
  }}
- const emit=(p1,x,j1,link1,p2,i2,target)=>{
-  const {p3,i3,y,j2,link2}=target;if(p1===p2||p1===p3||p2===p3)return;if(requireTrunk&&p1.component!=='tm'&&p2.component!=='tm'&&p3.component!=='tm')return;
-  const key=`${p1.id}:${x.index}:${j1}:${p2.id}:${i2}:${j2}:${p3.id}:${i3}:${y.index}`;if(seen.has(key))return;seen.add(key);
-  const l1=makeBusLeg(p1,x.index,j1),l2=makeBusLeg(p2,i2,j2),l3=makeBusLeg(p3,i3,y.index),parts=[];addWalk(parts,a,x.stop);parts.push(l1);
-  const w1=link1.d;if(w1>5)parts.push({type:'walk',coords:[[tmStops[p1.seq[j1]].lng,tmStops[p1.seq[j1]].lat],[link1.s.lng,link1.s.lat]],meters:w1,minutes:w1/68,transfer:true});parts.push(l2);
-  const w2=link2.d;if(w2>5)parts.push({type:'walk',coords:[[tmStops[p2.seq[j2]].lng,tmStops[p2.seq[j2]].lat],[tmStops[p3.seq[i3]].lng,tmStops[p3.seq[i3]].lat]],meters:w2,minutes:w2/68,transfer:true});parts.push(l3);addWalk(parts,y.stop,b);out.push(routeOption(parts,[l1,l2,l3],2));
- };
- for(const [p1,boards] of starts){if(!allowed.has(p1))continue;for(const x of boards){
-  for(let j1=x.index+1;j1<p1.seq.length;j1++){
-   const stop1=tmStops[p1.seq[j1]];
+ search: for(const [p1,boards] of starts){if(!allowed.has(p1))continue;for(const x of boards){
+  for(let j1=x.index+1;j1<p1.seq.length;j1++){const stop1=tmStops[p1.seq[j1]];
    for(const link1 of transferLinks(stop1))for(const m1 of tmMembership[link1.s.index]){
     const p2=m1.p;if(!allowed.has(p2)||p2===p1)continue;const targets=future.get(p2)?.get(m1.i);if(!targets)continue;
-    for(const target of targets){if(++examined>260000)return dedupeTransitOptions(out,60,paths.some(p=>p.feeder),transitTimeMode!=='none');emit(p1,x,j1,link1,p2,m1.i,target)}
+    for(const target of targets){if(++examined>18000)break search;
+     const {p3,i3,y,j2,link2}=target;if(p1===p3||p2===p3)continue;if(requireTrunk&&p1.component!=='tm'&&p2.component!=='tm'&&p3.component!=='tm')continue;
+     const walkMeters=x.walk+link1.d+link2.d+y.walk,busMeters=Math.abs(segmentMeters(p1,x.index,j1))+Math.abs(segmentMeters(p2,m1.i,j2))+Math.abs(segmentMeters(p3,i3,y.index)),ride=Math.max(.5,p1.mins[j1]-p1.mins[x.index])+Math.max(.5,p2.mins[j2]-p2.mins[m1.i])+Math.max(.5,p3.mins[y.index]-p3.mins[i3]),wait=(Number(p1.waitMin)||0)+(Number(p2.waitMin)||0)+(Number(p3.waitMin)||0),minutes=walkMeters/68+ride+wait+8,totalMeters=walkMeters+busMeters;if(!Number.isFinite(busMeters))continue;
+     const key=`${String(p1.code||p1.id).toUpperCase()}:${x.index}:${j1}:${String(p2.code||p2.id).toUpperCase()}:${m1.i}:${j2}:${String(p3.code||p3.id).toUpperCase()}:${i3}:${y.index}`;
+     const c={key,p1,x,j1,stop1,link1,p2,m1,j2,p3,i3,y,link2,walkMeters,busMeters,minutes,totalMeters,transfers:2},prior=pool.get(key);if(!prior||cmp(c,prior)<0)pool.set(key,c);if(pool.size>480)prune();
+    }
    }
   }
  }}
- return dedupeTransitOptions(out,60,paths.some(p=>p.feeder),transitTimeMode!=='none')
+ const chosen=[...pool.values()].sort(cmp).slice(0,120),out=[];
+ for(const c of chosen){const {p1,x,j1,stop1,link1,p2,m1,j2,p3,i3,y,link2}=c,l1=makeBusLeg(p1,x.index,j1),l2=makeBusLeg(p2,m1.i,j2),l3=makeBusLeg(p3,i3,y.index);if(!l1||!l2||!l3)continue;const parts=[];addWalk(parts,a,x.stop);parts.push(l1);if(link1.d>5)parts.push({type:'walk',coords:[[stop1.lng,stop1.lat],[link1.s.lng,link1.s.lat]],meters:link1.d,minutes:link1.d/68,transfer:true});parts.push(l2);if(link2.d>5)parts.push({type:'walk',coords:[[tmStops[p2.seq[j2]].lng,tmStops[p2.seq[j2]].lat],[tmStops[p3.seq[i3]].lng,tmStops[p3.seq[i3]].lat]],meters:link2.d,minutes:link2.d/68,transfer:true});parts.push(l3);addWalk(parts,y.stop,b);out.push(routeOption(parts,[l1,l2,l3],2))}
+ return dedupeTransitOptions(out,120,paths.some(p=>p.feeder),transitTimeMode!=='none')
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmtWalk(m){return m<1000?`${Math.round(m)} m a pie`:`${(m/1000).toFixed(1)} km a pie`}
@@ -631,22 +661,23 @@ function drawTransitChoices(fit=true){if(transitLayer)transitLayer.remove();tran
  if(fit&&transitLayer.getLayers().length){const routeBounds=transitLayer.getBounds();routeStops.forEach(p=>routeBounds.extend([p.lat,p.lng]));fitBoundsClear(routeBounds)}
 }
 function renderTransitOptions(){
- const info=$('transitInfo');let html=`<div class="transit-sort"><label for="tsort">Ordenar opciones</label><select id="tsort"><option value="transfers" ${transitSort==='transfers'?'selected':''}>Menos transbordos</option><option value="time" ${transitSort==='time'?'selected':''}>Menor tiempo</option><option value="distance" ${transitSort==='distance'?'selected':''}>Menor distancia total</option><option value="walking" ${transitSort==='walking'?'selected':''}>Menos recorrido a pie</option></select></div><div class="transit-sort"><label for="tmode">Filtrar buses</label><select id="tmode"><option value="all" ${transitModeFilter==='all'?'selected':''}>SITP + TransMilenio</option><option value="sitp" ${transitModeFilter==='sitp'?'selected':''}>Solo SITP zonal</option><option value="tm" ${transitModeFilter==='tm'?'selected':''}>TransMilenio troncal + alimentadores</option></select></div><div class="transit-sort transit-schedule"><label for="twhen">Horario</label><select id="twhen"><option value="none" ${transitTimeMode==='none'?'selected':''}>Sin hora específica</option><option value="depart" ${transitTimeMode==='depart'?'selected':''}>Salir a las</option><option value="arrive" ${transitTimeMode==='arrive'?'selected':''}>Llegar antes de</option></select><input id="ttime" type="time" value="${esc(transitTimeValue)}" ${transitTimeMode==='none'?'hidden':''} aria-label="Hora para planear el viaje"></div>`;
+ const info=$('transitInfo');let html=`<div class="transit-sort"><label for="tsort">Ordenar opciones</label><select id="tsort"><option value="transfers" ${transitSort==='transfers'?'selected':''}>Menos transbordos</option><option value="time" ${transitSort==='time'?'selected':''}>Menor tiempo</option><option value="distance" ${transitSort==='distance'?'selected':''}>Menor distancia total</option><option value="walking" ${transitSort==='walking'?'selected':''}>Menos recorrido a pie</option></select></div><div class="transit-sort"><label for="ttransfers">Cantidad exacta de transbordos</label><select id="ttransfers"><option value="all" ${transitTransferFilter==='all'?'selected':''}>Sin filtro</option><option value="1" ${transitTransferFilter==='1'?'selected':''}>Exactamente 1</option><option value="2" ${transitTransferFilter==='2'?'selected':''}>Exactamente 2</option></select></div><div class="transit-sort"><label for="tmode">Filtrar buses</label><select id="tmode"><option value="all" ${transitModeFilter==='all'?'selected':''}>SITP + TransMilenio</option><option value="sitp" ${transitModeFilter==='sitp'?'selected':''}>Solo SITP zonal</option><option value="tm" ${transitModeFilter==='tm'?'selected':''}>TransMilenio troncal + alimentadores</option></select></div><div class="transit-sort transit-schedule"><label for="twhen">Horario</label><select id="twhen"><option value="none" ${transitTimeMode==='none'?'selected':''}>Sin hora específica</option><option value="depart" ${transitTimeMode==='depart'?'selected':''}>Salir a las</option><option value="arrive" ${transitTimeMode==='arrive'?'selected':''}>Llegar antes de</option></select><input id="ttime" type="time" value="${esc(transitTimeValue)}" ${transitTimeMode==='none'?'hidden':''} aria-label="Hora para planear el viaje"></div>`;
  transitResults.forEach((r,i)=>{
   html+=`<div class="transitplace"><h3>TRAMO ${i+1} · ${esc(r.from.name||'Punto '+(i+1))} → ${esc(r.to.name||'Punto '+(i+2))}</h3>`;
-  if(!r.options.length)html+='<div>No encontré una secuencia válida de hasta 2 transbordos entre paradas GTFS cercanas. Prueba acercar origen/destino a una parada o revisar Google Maps.</div>';
+  if(!r.options.length)html+=`<div>No hay una opción cuya secuencia de paradas pueda trazarse con geometría GTFS confiable${transitTransferFilter==='all'?' (directa o con hasta 2 transbordos)':` con exactamente ${transitTransferFilter} transbordo${transitTransferFilter==='1'?'':'s'}`}. Se omiten rutas con paradas a más de 150 m del trazado; no se inventan líneas rectas ni distancias. Prueba acercar origen/destino a una parada o revisar Google Maps.</div>`;
   else{
    const groups=groupTransitOptions(r.options),shown=groups.slice(0,8);
-   html+=`<div class="transitnote">${groups.length} rutas distintas · agrupadas por línea o combinación; las variaciones de paradero están dentro de cada ruta.</div>`;
+   html+=`<div class="transitnote">${groups.length} ${groups.length===1?'ruta distinta':'rutas distintas'} · agrupadas por línea o combinación; las variaciones de paradero están dentro de cada ruta.</div>`;
    if(groups.length>shown.length)html+=`<div class="transitnote">Mostrando las ${shown.length} rutas mejor clasificadas de ${groups.length} encontradas.</div>`;
    shown.forEach(g=>{const primary=g.options[0],primaryIndex=r.options.indexOf(primary),variants=g.options.slice(1,11),variantSelected=variants.some(o=>r.options.indexOf(o)===transitChoices[i]);html+=`<section class="transit-route-group"><h4 class="transit-route-title"><span>${esc(transitRouteLabel(primary))}</span><small>${primary.transfers===0?'Directa':`${primary.transfers} transbordo${primary.transfers===1?'':'s'}`}</small></h4>${transitCard(primary,i,primaryIndex)}${variants.length?`<details class="transit-variants" ${variantSelected?'open':''}><summary>Ver ${variants.length} ${variants.length===1?'opción':'opciones'} de paraderos${g.options.length>11?` (${g.options.length-1} encontradas)`:''}</summary><div class="transit-variant-list">${variants.map(o=>transitCard(o,i,r.options.indexOf(o))).join('')}${g.options.length>11?`<div class="transitnote">Se muestran las 10 variantes mejor clasificadas; hay ${g.options.length-11} más.</div>`:''}</div></details>`:''}</section>`});
    html+=`<a class="tmExternal" target="_blank" rel="noopener" href="${transitDirUrl(r.from,r.to)}">Ver horarios y comparar en Google Maps ↗</a>`
   }
   html+='</div>'
  });
- html+='<div class="transitnote">Datos: TransMilenio S.A., GTFS oficial (13 oct 2026; CC BY-SA 4.0). Clasificación por componente oficial cuando está disponible; en las demás rutas, se usa el color GTFS como respaldo (rojo = troncal; azul/verde = zonal o alimentador). En el filtro TransMilenio se incluyen alimentadoras oficiales (ALI), solas o conectadas a troncales; se identifican en cada opción, pero el orden y la ruta seleccionada respetan el criterio de transbordos, tiempo, distancia o caminata, sin anteponer alimentadoras a una ruta directa. Con «Salir a las» o «Llegar antes de» se comprueban las salidas programadas por viaje y calendario del GTFS (13 oct 2026); las horas de abordaje y llegada entre paradas se estiman con duraciones promedio desde la terminal, no con seguimiento en vivo. Sin hora específica, la espera es un promedio diario. Acceso a pie se aproxima en línea recta. El punto de partida busca alimentadoras hasta 1.5 km, priorizando las de hasta 900 m cuando hay alguna; la llegada busca alimentadoras hasta 1.2 km y otras paradas hasta 900 m. Se añaden 4 min por transbordo. «Menor recorrido a pie» prioriza menos caminata entre rutas con el menor número de transbordos y limita el desvío a un máximo de 8 min o 15% frente a la más rápida de ese grupo. El GTFS no refleja cambios operativos ni posiciones en vivo.</div>';
+ html+='<div class="transitnote">Datos: TransMilenio S.A., GTFS oficial (13 oct 2026; CC BY-SA 4.0). Clasificación por componente oficial cuando está disponible; en las demás rutas, se usa el color GTFS como respaldo (rojo = troncal; azul/verde = zonal o alimentador). En el filtro TransMilenio se incluyen alimentadoras oficiales (ALI), solas o conectadas a troncales; se identifican en cada opción, pero el orden y la ruta seleccionada respetan el criterio de transbordos, tiempo, distancia o caminata, sin anteponer alimentadoras a una ruta directa. La búsqueda de exactamente 2 transbordos en «SITP + TransMilenio» prioriza combinaciones troncales/alimentadoras; puede omitir combinaciones que usan únicamente buses zonales. Con «Salir a las» o «Llegar antes de» se comprueban las salidas programadas por viaje y calendario del GTFS (13 oct 2026); las horas de abordaje y llegada entre paradas se estiman con duraciones promedio desde la terminal, no con seguimiento en vivo. Sin hora específica, la espera es un promedio diario. Acceso a pie se aproxima en línea recta. El punto de partida busca alimentadoras hasta 1.5 km, priorizando las de hasta 900 m cuando hay alguna; la llegada busca alimentadoras hasta 1.2 km y otras paradas hasta 900 m. Se añaden 4 min por transbordo. «Menos recorrido a pie» ordena por la caminata estimada entre las opciones encontradas; puede incluir transbordos o trayectos más largos. El GTFS no refleja cambios operativos ni posiciones en vivo. Solo se admiten trazados cuyos paraderos se pueden asociar a la geometría dentro de 150 m; patrones sin geometría confiable se omiten, sin líneas rectas de reemplazo. El orden por distancia usa el kilometraje del trazado GTFS por secuencia de paraderos y puede superar la distancia en línea recta; no equivale a verificación calle por calle.</div>';
  info.innerHTML=html;
  $('tsort').onchange=e=>{transitSort=e.target.value;planTransit(true)};
+ $('ttransfers').onchange=e=>{transitTransferFilter=e.target.value;planTransit(true)};
  $('tmode').onchange=async e=>{
   transitModeFilter=e.target.value;
   const label=transitModeFilter==='all'?'SITP + TransMilenio':transitModeFilter==='sitp'?'solo SITP zonal':'TransMilenio troncal + alimentadores';
@@ -676,23 +707,25 @@ async function planTransit(preserveView=false){
   transitResults=[];transitChoices=[];
   for(let i=0;i<routeStops.length-1;i++){
    const a=routeStops[i],b=routeStops[i+1],scheduled=list=>timed?list.filter(o=>scheduleTransitOption(o,transitTimeMode,targetSec)):list;
-   // Fewest-transfers keeps the established search depth: compare distinct direct lines first, or transfers when no direct line exists.
-   let candidates=scheduled(directOptions(a,b,usablePatterns));
-   if(transitSort==='transfers'){
-    if(!candidates.length)candidates=scheduled(transferOptions(a,b,usablePatterns));
-    if(!candidates.length&&transitModeFilter!=='sitp')candidates=scheduled(twoTransferOptions(a,b,multiTransferPatterns));
+   // El filtro es exacto: genera solo rutas con la cantidad elegida. Sin filtro conserva la búsqueda habitual.
+   let candidates=[];
+   if(transitTransferFilter==='1'){
+    candidates=scheduled(transferOptions(a,b,usablePatterns));
+   }else if(transitTransferFilter==='2'){
+    candidates=scheduled(twoTransferOptions(a,b,multiTransferPatterns));
    }else{
-    candidates=[...candidates,...scheduled(transferOptions(a,b,usablePatterns))];
-    if(transitModeFilter!=='sitp')candidates.push(...scheduled(twoTransferOptions(a,b,multiTransferPatterns)));
+    candidates=scheduled(directOptions(a,b,usablePatterns));
+    if(transitSort==='transfers'){
+     if(!candidates.length)candidates=scheduled(transferOptions(a,b,usablePatterns));
+     if(!candidates.length&&transitModeFilter!=='sitp')candidates=scheduled(twoTransferOptions(a,b,multiTransferPatterns));
+    }else{
+     candidates=[...candidates,...scheduled(transferOptions(a,b,usablePatterns))];
+     if(transitModeFilter!=='sitp')candidates.push(...scheduled(twoTransferOptions(a,b,multiTransferPatterns)));
+    }
    }
    // Combine candidates before ranking; never group feeder routes ahead of direct options.
    candidates=dedupeTransitOptions(candidates,240,false,false,transitSort==='walking');
-   if(transitSort==='walking'&&candidates.length){
-    // Walking is optimized only among the fewest-transfer itineraries, and only within a reasonable time detour from the fastest of those. This prevents saving a few metres on foot by adding a long bus loop or a needless transfer.
-    const minTransfers=Math.min(...candidates.map(o=>o.transfers));candidates=candidates.filter(o=>o.transfers===minTransfers);
-    const fastest=Math.min(...candidates.map(o=>o.minutes)),timeBudget=fastest+Math.max(8,fastest*.15);
-    candidates=candidates.filter(o=>o.minutes<=timeBudget);
-   }
+   if(transitTransferFilter!=='all')candidates=candidates.filter(o=>o.transfers===Number(transitTransferFilter));
    const calcDistance=o=>optionDistanceMeters(o),cmp={
     transfers:(x,y)=>x.transfers-y.transfers||x.minutes-y.minutes||calcDistance(x)-calcDistance(y),
     time:(x,y)=>x.minutes-y.minutes||x.transfers-y.transfers||calcDistance(x)-calcDistance(y),
@@ -707,7 +740,7 @@ async function planTransit(preserveView=false){
   const count=transitResults.reduce((n,r)=>n+Math.min(8,groupTransitOptions(r.options).length),0),feederCount=transitResults.reduce((n,r)=>n+groupTransitOptions(r.options).slice(0,8).filter(g=>g.options[0].legs.some(l=>l.path.feeder)).length,0);
   const timeSummary=timed?` · ${transitTimeMode==='depart'?'salir desde':'llegar antes de'} ${transitTimeValue} según horario GTFS`:'';
   const feederSummary=transitModeFilter==='tm'&&feederCount?` · ${feederCount} con alimentador ALI`:'';
-  $('sum').textContent=count?`${count} ${count===1?'ruta distinta':'rutas distintas'} de bus mostrada${count===1?'':'s'} · ${transitModeFilter==='all'?'SITP + TransMilenio':transitModeFilter==='sitp'?'solo SITP zonal':'TransMilenio troncal + alimentadores'}${feederSummary}${timeSummary} · ordenadas por ${transitSort==='transfers'?'transbordos':transitSort==='time'?'tiempo':transitSort==='walking'?'recorrido a pie':'distancia total'}${data.calendarCovered?' · servicios planificados para hoy':' · fecha fuera del calendario del GTFS'}.`:(timed?`No encontré una combinación con servicio programado para ${transitTimeMode==='depart'?'salir a':'llegar antes de'} ${timeLabel(targetSec)}; prueba otra hora u origen.`:'No hallé una ruta válida (directa o con hasta 2 transbordos) para todos los tramos.');
+  $('sum').textContent=count?`${count} ${count===1?'ruta distinta':'rutas distintas'} de bus mostrada${count===1?'':'s'} · ${transitModeFilter==='all'?'SITP + TransMilenio':transitModeFilter==='sitp'?'solo SITP zonal':'TransMilenio troncal + alimentadores'}${feederSummary}${transitTransferFilter==='all'?'':` · exactamente ${transitTransferFilter} transbordo${transitTransferFilter==='1'?'':'s'}`}${timeSummary} · ordenadas por ${transitSort==='transfers'?'transbordos':transitSort==='time'?'tiempo':transitSort==='walking'?'recorrido a pie':'distancia total'}${data.calendarCovered?' · servicios planificados para hoy':' · fecha fuera del calendario del GTFS'}.`:(timed?`No encontré una combinación con servicio programado para ${transitTimeMode==='depart'?'salir a':'llegar antes de'} ${timeLabel(targetSec)}; prueba otra hora u origen.`:'No hallé una ruta válida (directa o con hasta 2 transbordos) para todos los tramos.');
   if(!count)$('legs').innerHTML=`<div class="transitnote">Puedes revisar el itinerario entre origen y destino en Google Maps: <a target="_blank" rel="noopener" href="${transitDirUrl(routeStops[0],routeStops.at(-1))}">ver transporte público ↗</a></div>`
  }catch(e){console.error('Transit route planning failed:',e);$('sum').textContent='No pude preparar las opciones de bus.';$('transitInfo').innerHTML=`<div class="transitnote">Falló el cálculo de opciones: ${esc(e?.message||'error inesperado')}. Los datos de rutas están incluidos en el archivo; no necesariamente es un problema de conexión.</div>`}
  finally{btn.disabled=false;btn.textContent=old}
